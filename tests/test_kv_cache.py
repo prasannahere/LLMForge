@@ -57,3 +57,186 @@ def test_cached_output_matches_full():
         atol=1e-5,
         rtol=1e-4
     )
+
+
+@torch.no_grad()
+def test_single_token_decode_parity():
+
+    torch.manual_seed(42)
+
+    model = CausalSelfAttention(
+        d_model=64,
+        n_heads=4
+    )
+
+    model.eval()
+
+    x = torch.randn(2, 8, 64)
+    full_output, _ = model(x)
+
+    print(full_output.shape)
+
+
+    prefill_output, cache = model(x[:, :4, :])
+
+    outputs = [prefill_output]
+
+    for i in range(4, 8):
+
+        current_token = x[:, i:i+1, :] #x[:, i, :]       # [2, 64]    ❌
+                                       #x[:, i:i+1, :]   # [2, 1, 64] ✅
+                                       #Integer indexing removes the sequence dimension. Slicing preserves it.
+        output, cache = model(
+            current_token,
+            past_key_value=cache
+        )
+
+        outputs.append(output)
+        
+    cached_output = torch.cat(outputs, dim=1) # the variable shapes in outputs due to prefill 
+                                              # and one token at a time is fixed here
+
+    max_diff = (full_output - cached_output).abs().max()
+
+    print("Maximum absolute difference:", max_diff.item())
+
+    torch.testing.assert_close(
+        full_output,
+        cached_output,
+        rtol=1e-5,
+        atol=1e-6
+    )
+
+@torch.no_grad()
+def test_chunked_decode_parity():
+    """
+    In the `test_single_token_decode_parity` we cant test our mask
+    even if it allowed all the token to look in future, it wont matter
+    as it the only latest one and it can see all regardless.
+
+    But in chunk we send two, and the earlier token should not see the
+    future one, so this one checks if the mask works fine or not
+    """ 
+
+    """
+    if we set attn_mask in the CausalSelfAttention
+    `attn_mask=mask if past_key_value is None else None`,
+    then the single decoding works but chunked will fail
+    """
+
+
+    torch.manual_seed(42)
+
+    model = CausalSelfAttention(
+        d_model=64,
+        n_heads=4
+    )
+    model.eval()
+
+    x = torch.randn(2, 8, 64)
+
+    # Reference output
+    full_output, _ = model(x)
+
+    # Prefill
+    prefill_output, cache = model(x[:, :4, :])
+
+    outputs = [prefill_output]
+
+    # Chunked decoding
+    chunk_size = 2
+
+    for i in range(4, 8, chunk_size): # This junk is the only change from the previous test above
+                                      # test_single_token_decode_parity, addition of chunk_size
+
+        current_chunk = x[:, i:i+chunk_size, :] 
+
+        output, cache = model(
+            current_chunk,
+            past_key_value=cache
+        )
+
+        outputs.append(output)
+
+    # Reconstruct complete sequence
+    cached_output = torch.cat(outputs, dim=1)
+
+    # Numerical comparison
+    max_diff = (full_output - cached_output).abs().max()
+
+    print("Chunked maximum difference:", max_diff.item())
+
+    torch.testing.assert_close(
+        full_output,
+        cached_output,
+        rtol=1e-5,
+        atol=1e-6
+    )
+
+@torch.no_grad()
+def test_cache_growth():
+
+    torch.manual_seed(42)
+
+    model = CausalSelfAttention(
+        d_model=64,
+        n_heads=4
+    )
+    model.eval()
+
+    x = torch.randn(2, 8, 64)
+
+    chunk_sizes = [4, 1, 2, 1]
+
+    cache = None
+    start = 0
+
+    for chunk_size in chunk_sizes:
+
+        end = start + chunk_size
+
+        current_chunk = x[:, start:end, :]
+
+        # Snapshot previous cache
+        if cache is not None:
+            old_k = cache[0].clone()
+            old_v = cache[1].clone()
+
+        # Forward pass
+        output, cache = model(
+            current_chunk,
+            past_key_value=cache
+        )
+
+        k, v = cache
+
+        # Validate shapes
+        expected_shape = (2, 4, end, 16)
+
+        assert k.shape == expected_shape
+        assert v.shape == expected_shape
+
+        assert output.shape == (2, chunk_size, 64)
+
+        # Validate historical values
+        if start > 0:
+
+            assert torch.equal(
+                k[:, :, :start, :],
+                old_k
+            )
+
+            assert torch.equal(
+                v[:, :, :start, :],
+                old_v
+            )
+
+        print(
+            f"Incoming: {chunk_size} | "
+            f"Cache: {k.shape} | "
+            f"Output: {output.shape}"
+        )
+
+        start = end
+
+    assert start == x.size(1)

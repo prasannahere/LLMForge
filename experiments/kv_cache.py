@@ -16,7 +16,7 @@ class CausalSelfAttention(nn.Module):
         self.k_proj = nn.Linear(d_model, d_model) # Looks like one attention head but its 4 aranged
         self.v_proj = nn.Linear(d_model, d_model)
 
-        self.out_proj = nn.Linear(d_model, d_model)
+        self.out_proj = nn.Linear(d_model, d_model) # What is this? 
     
     def forward(self, x, past_key_value=None):
         B, T, D = x.shape #Batch, Tokens, Dimensions (d_model)
@@ -41,10 +41,14 @@ class CausalSelfAttention(nn.Module):
             v= torch.concat([past_v, v], dim =2) # couldnt have we stopped the past from top? [actually it happens outside the training loop]
                                                  # we only pass the last token neatly [https://chatgpt.com/c/6b1ffade-64f4-83ee-8261-665278e8d2c0]
 
+            # The above 2 concat are not simple,
+            # They are reassigned everytimr
+            # When size goes on order of 10s
+            # The reorganizing of 10s happen, very expensive 
         q_position=torch.arange( #not arrange, this is a-range
             past_len,
             past_len+T,
-            device=x.device #note this device this
+            device=x.device #note this device thing
         )
 
         k_position=torch.arange(
@@ -64,6 +68,7 @@ class CausalSelfAttention(nn.Module):
         out = out.transpose(1,2).reshape(B, T, D)
 
         return self.out_proj(out) , (k,v)
+
 
 
 """ project only on the q k v now by trimming out past tokens in input, 
