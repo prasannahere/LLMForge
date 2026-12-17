@@ -4,11 +4,12 @@ from torch.nn import functional as F
 
 
 class CausalSelfAttention(nn.Module):
-    def __init__(self, d_model=64, n_heads=4):
+    def __init__(self, d_model=64, n_heads=4, max_seq_len=2048):
         super().__init__()
 
         assert d_model % n_heads == 0
 
+        self.max_seq_len=max_seq_len
         self.n_heads=n_heads
         self.head_dim=d_model//n_heads
 
@@ -21,6 +22,22 @@ class CausalSelfAttention(nn.Module):
     def forward(self, x, past_key_value=None):
         B, T, D = x.shape #Batch, Tokens, Dimensions (d_model)
 
+        prev_len=(
+            
+            0 if past_key_value is None
+            else past_key_value[0].size(2)
+        )
+
+        total_len = prev_len + T
+
+        if total_len > self.max_seq_len:
+            raise ValueError(
+                f"Context length exceeded: "
+                f"past={prev_len}, "
+                f"incoming={T}, "
+                f"total={total_len}, "
+                f"maximum={self.max_seq_len}"
+        )
 
         q = self.q_proj(x)
         k = self.k_proj(x)

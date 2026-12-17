@@ -1,1 +1,26 @@
 etcs/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Environments
+.venv/
+venv/
+.env
+
+# Model artifacts
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+pytorch_model*.bin
+
+# Local caches
+.cache/
+hf_cache/
+
+# IDE and OS
+.idea/
+.DS_Store
