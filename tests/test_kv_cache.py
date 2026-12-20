@@ -435,7 +435,7 @@ def test_decode_exceeds_context_limit():
         )
 
 @torch.no_grad()
-def test_chunk_exceeds_context_limit():
+def test_chunk_exceeds_context_limit(): # important (checks if cache is preserved even if context len exceeds)
 
     model = CausalSelfAttention(
         d_model=64,
